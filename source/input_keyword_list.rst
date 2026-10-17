@@ -945,6 +945,18 @@ The former ``SALMON_FACTOR_HISTORY``, ``SALMON_EXX_FFT_ORBITS``,
 ``SALMON_ACE_SHADOW_DIAGNOSTIC``, ``SALMON_ACE_EXPORT_FACTORS`` and
 ``SALMON_HSE_SR_*`` environment selectors are no longer read.
 
+Without crystal symmetry, native full-support CPU dense-k exchange automatically
+uses Hermitian real-space pairs. The upper triangle of the occupied density
+matrix is Fourier transformed over the full k mesh. Conjugation supplies the
+lower triangle when applying exchange to an arbitrary target orbital. Each FFT
+direction transforms ``N_r*(N_r+1)/2`` pairs instead of ``N_r*N_r``. No symmetry
+file is needed, and no q points are removed. The HSE/Coulomb kernel and its q=0
+prescription are unchanged. Set ``yn_exx_k_pair_symmetry='n'`` for the reference.
+This selection also applies to eligible full-support PBE0/PBEh40 native k-only
+calculations. Crystal symmetry retains its existing route and
+``yn_exx_fft_orbits`` selector. Gamma, q-downsampled, GPU, Wannier and spatially
+distributed exchange retain their existing implementations.
+
 .. list-table:: Hybrid feature defaults
    :header-rows: 1
    :widths: 35 15 50
@@ -960,6 +972,10 @@ The former ``SALMON_FACTOR_HISTORY``, ``SALMON_EXX_FFT_ORBITS``,
      - ``'n'``
      - Space-group reuse of dense-k exchange FFT work for HSE06, PBE0,
        PBEh40 or PBEh40+rVV10. Reference and reuse paths retain the same symmetry.
+   * - ``yn_exx_k_pair_symmetry``
+     - ``'y'``
+     - Hermitian real-space pair reuse for native full-support CPU dense-k
+       exchange without crystal symmetry. ``'n'`` selects the full-pair reference.
    * - ``yn_ace_shadow_diagnostic``
      - ``'n'``
      - Shadow comparisons within ``exx_surrogate_mode='trace'``.
