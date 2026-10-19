@@ -951,11 +951,28 @@ matrix is Fourier transformed over the full k mesh. Conjugation supplies the
 lower triangle when applying exchange to an arbitrary target orbital. Each FFT
 direction transforms ``N_r*(N_r+1)/2`` pairs instead of ``N_r*N_r``. No symmetry
 file is needed, and no q points are removed. The HSE/Coulomb kernel and its q=0
-prescription are unchanged. Set ``yn_exx_k_pair_symmetry='n'`` for the reference.
+prescription are unchanged. Set ``exx_k_algorithm='reference'`` for comparisons.
 This selection also applies to eligible full-support PBE0/PBEh40 native k-only
 calculations. Crystal symmetry retains its existing route and
-``yn_exx_fft_orbits`` selector. Gamma, q-downsampled, GPU, Wannier and spatially
+manual ``exx_k_algorithm='orbits'`` selector. Gamma, q-downsampled, GPU, Wannier and spatially
 distributed exchange retain their existing implementations.
+
+The three older switches ``yn_exx_fft_orbits``, ``yn_exx_k_pair_symmetry`` and
+``yn_exx_spinor_pair_fft`` are accepted as explicit compatibility overrides of
+auto. Omitted old switches are resolved internally; explicit ``'n'`` is retained.
+With a manual new selector, conflicting old values are errors. Use one input
+style at a time. The input log records the request, resolved flags and policy;
+native initialization reports the actual selected algorithm and reason.
+
+Explicit pair/orbits require eligible fixed-ion full-support native CPU k-only
+exchange with all q points, integer occupations and DFT or fixed-ion RT. Scalar
+pair additionally requires a dense k mesh and crystal symmetry off. SOC pair
+retains the SOC HSE06 restrictions; orbits is scalar only. An unsupported manual
+request fails rather than silently choosing another algorithm. Reference only
+disables these native-k reuse routes; other physical/backend settings are not
+changed. SR cutoffs, factor history and diagnostic settings remain independent.
+These rules apply separately to GS and RT, with RT retaining the field-preserving
+symmetry subgroup. Checkpoint format is unchanged.
 
 .. list-table:: Hybrid feature defaults
    :header-rows: 1
@@ -968,22 +985,16 @@ distributed exchange retain their existing implementations.
      - ``'off'``
      - ``'off'``, ``'strict'`` (exact endpoint history), or ``'learned'``
        (history-based prediction). Prediction remains HSE06-only.
-   * - ``yn_exx_fft_orbits``
-     - ``'n'``
-     - Space-group reuse of dense-k exchange FFT work for HSE06, PBE0,
-       PBEh40 or PBEh40+rVV10. Reference and reuse paths retain the same symmetry.
-   * - ``yn_exx_spinor_pair_fft``
-     - ``'n'``
-     - Full real-space pair tiles for native fixed-ion CPU HSE06 with SOC,
-       all q points and occupied spinors. Rectangular meshes and existing
-       SU(2) symmetry expansion are supported. All four spin density blocks
-       are retained; no spatial point-orbit compression is performed.
-       Select in both GS and RT inputs. The experimental environment setting
-       ``SALMON_EXX_FFT_ORBITS=pair`` is no longer read.
-   * - ``yn_exx_k_pair_symmetry``
-     - ``'y'``
-     - Hermitian real-space pair reuse for native full-support CPU dense-k
-       exchange without crystal symmetry. ``'n'`` selects the full-pair reference.
+   * - ``exx_k_algorithm``
+     - ``'auto'``
+     - Native k-exchange strategy: ``'auto'``, ``'reference'``, ``'pair'`` or
+       ``'orbits'``. Normally omit this selector and the legacy exchange switches.
+       Auto retains eligible scalar Hermitian pairs and uses the reference for
+       SOC or unsupported layouts. Manual pair selects scalar Hermitian pairs
+       without crystal symmetry, or all four full-pair SOC density blocks with
+       existing SU(2) expansion. SOC pair performance is not yet certified on
+       Fugaku, so it is not enabled automatically. Orbits selects existing
+       scalar crystal FFT reuse and retains its mesh restrictions.
    * - ``yn_ace_shadow_diagnostic``
      - ``'n'``
      - Shadow comparisons within ``exx_surrogate_mode='trace'``.
