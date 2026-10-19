@@ -972,6 +972,14 @@ distributed exchange retain their existing implementations.
      - ``'n'``
      - Space-group reuse of dense-k exchange FFT work for HSE06, PBE0,
        PBEh40 or PBEh40+rVV10. Reference and reuse paths retain the same symmetry.
+   * - ``yn_exx_spinor_pair_fft``
+     - ``'n'``
+     - Full real-space pair tiles for native fixed-ion CPU HSE06 with SOC,
+       all q points and occupied spinors. Rectangular meshes and existing
+       SU(2) symmetry expansion are supported. All four spin density blocks
+       are retained; no spatial point-orbit compression is performed.
+       Select in both GS and RT inputs. The experimental environment setting
+       ``SALMON_EXX_FFT_ORBITS=pair`` is no longer read.
    * - ``yn_exx_k_pair_symmetry``
      - ``'y'``
      - Hermitian real-space pair reuse for native full-support CPU dense-k
