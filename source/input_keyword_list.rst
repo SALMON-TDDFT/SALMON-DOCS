@@ -744,6 +744,25 @@ character, default='none'
    |   ``'TBmBJ'``: Tran-Blaha meta-GGA exchange with Perdew-Wang correlation. :Fabien Tran and Peter Blaha, Phys. Rev. Lett. 102, 226401 (2008). John P. Perdew and Yue Wang, Phys. Rev. B 45, 13244 (1992). This potential is known to provide a reasonable description for the bandgap of various insulators. For this choice, the additional mixing parameter 'cval' may be specified. See below.
    |   ``'r2scan'``:  r2SCAN meta-GGA functional [J. W. Furness, A. D. Kaplan, J. Ning, J. P. Perdew, J. Sun, J. Phys. Chem. Lett. 11, 8208 (2020)].
 
+Periodic KLI-SIC (development branch)
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+With built-in PZ LSDA and native Wannier/FFTW support, set
+``kli_mode`` in ``&functional`` to ``static`` for a periodic, collinear,
+fixed-ion ground state starting from converged LSDA orbitals. The default
+is ``off``. For real-time propagation from the static KLI checkpoint, select
+``frozen`` to keep the SIC potential fixed or ``instantaneous`` to update it
+with the occupied orbitals at each predictor and corrector.
+
+``kli_local_tol`` sets the localization threshold (default equivalent to
+1e-5 Ha); ``kli_hartree_tol`` bounds the auxiliary-box action difference
+(default equivalent to 1e-3 Ha). Both use the energy unit of ``unit_system``.
+``kli_solve_tol`` is the numerical acceptance threshold for the KLI solver
+(default 1e-8 in its atomic-unit formulation). All tolerances must be finite
+and positive. ``kli_maxiter`` limits localization iterations (default 128).
+Static calculations check the auxiliary box; for instantaneous propagation
+enable the same diagnostic with ``yn_kli_rt_box_check='y'`` (default: ``'n'``).
+
 Native hybrid functionals (development branch)
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
