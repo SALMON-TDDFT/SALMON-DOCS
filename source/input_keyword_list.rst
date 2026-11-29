@@ -1026,6 +1026,15 @@ These additional ``&functional`` settings control internal screening.
   This first implementation does not include incremental-response or Woodbury
   acceleration. It requires a separately converged physical validation.
 
+* ``hsex_gauge_diagnostic_interval`` is a nonnegative RT step interval
+  (default 0). Initial/final HSEX boundary-image summaries are always printed;
+  positive values also enable intermediate summaries. ``HSEX_GAUGE_BOUNDARY``
+  reports label, step, tied-entry fraction, tied absolute-W fraction, tied
+  squared-W fraction, tied absolute reference-exchange fraction, maximum image
+  attenuation seen, and instantaneous reference-weighted attenuation. These
+  are kernel diagnostics, not absorbed-energy fractions. This option changes
+  logging only and requires unpolarized HSEX real-time propagation.
+
 Periodic reference gauge links are used for finite vector potential. The
 shortest point-pair images in the Born-von Karman supercell are selected with
 the Cartesian lattice metric; equal-distance images are averaged. The
