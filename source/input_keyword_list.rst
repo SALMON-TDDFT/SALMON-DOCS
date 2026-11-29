@@ -763,6 +763,281 @@ and positive. ``kli_maxiter`` limits localization iterations (default 128).
 Static calculations check the auxiliary box; for instantaneous propagation
 enable the same diagnostic with ``yn_kli_rt_box_check='y'`` (default: ``'n'``).
 
+For a static KLI reference with induced Hartree only, use
+``kli_mode='hsex_hartree'``. To add induced screened exchange, use
+``kli_mode='hsex'`` and place the microscopic static RPA screening file
+``hsex-w.bin`` in the RT working directory. Both modes freeze the initial
+LSDA and SIC XC potentials and propagate occupied grid orbitals. They support
+closed-shell cubic insulators, a transverse impulse, the full uniform k mesh,
+k-only MPI decomposition, and midpoint predictor/corrector propagation.
+Generate W from the matching KLI ground state using the internal preparation
+described below. For external reference calculations, set
+``yn_out_kli_hamiltonian='y'`` (default ``'n'``) in
+``&functional`` for a static KLI GS or a frozen run started from it. In a
+fresh directory this writes the field-free grid Hamiltonians for use with
+the preparation tool's ``--hamiltonians`` Sternheimer backend. This direct
+solver uses only occupied orbitals and supports closed-shell full-mesh
+k-only decomposition; its grid-matrix storage scales quadratically with
+the number of real-space points.
+
+For a time-dependent TB-mBJ comparison, use ``xc='tbmbj'`` in the GS and RT.
+In GS set ``kli_mode='off'``, save the restart, and compute W from that
+TB-mBJ reference. In RT, select
+``kli_mode='hsex_hartree'`` (TB-mBJ and induced Hartree) or ``'hsex'`` (also
+induced screened exchange). Both require midpoint predictor/corrector and
+re-evaluate TB-mBJ on the predicted and corrected occupied orbitals.
+Use the same ``cval`` setting for GS and RT.
+
+With ``USE_HSE=ON``, SALMON can generate ``hsex-w.bin`` directly after GS
+convergence. Set ``yn_hsex_prepare_w='y'`` (default ``'n'``) in ``&functional``.
+This supports periodic static KLI, TB-mBJ, unpolarized PZ LDA, and finite-temperature PZ with SOC
+on a full uniform k mesh with k-only MPI decomposition. For PZ with SOC,
+``yn_hsex_head_only='y'`` (default ``'n'``) limits the calculation to
+the small-q extrapolation diagnostic and writes ``hsex-spinor-head-samples.bin``.
+
+For a filled, gapped manifold, internal screening computes the optical head
+and wings with occupied-state Sternheimer solves using the analytic
+``dH/dk`` action. The local-field dielectric tensor controls the Gamma-cell
+integral and the interpolation tail. The output reports this tensor with
+``HSEX_W_EPS_LONGWAVE`` and the shortest finite-q estimate with
+``HSEX_W_EPS_FINITE_Q``. The Gamma cell uses an equal-volume sphere with
+converged angular and radial quadratures. Metallic and partially occupied
+manifolds require the finite-q metallic extrapolation checks.
+
+For a TB-mBJ HSEX pump-probe calculation, set ``yn_hsex_update_w='y'``
+(default ``'n'``), ``projection_option='td'``, and ``hsex_screen_step`` to
+the RT step at which to project the propagated states and recompute W.
+``hsex_screen_step`` defaults to 0. Provide enough projection bands to
+capture the excited population. ``hsex_probe_w`` defaults to ``'none'``.
+Leave it at that value for an internal update, or specify a path to an
+external pump screening file for replacement at the selected step.
+
+At the selected screening step, the TD projection uses the endpoint vector
+potential and the frozen local TB-mBJ potential together with the same HSEX
+operator as propagation. Projected nonthermal occupations are used directly;
+there is no Fermi-Dirac refill or occupation rescaling. This diagonal-occupation
+approximation discards coherences between projection eigenstates.
+
+* ``hsex_projection_capture_tol`` is the maximum unrepresented norm of any
+  occupied propagated orbital, default ``1e-8`` (strictly between 0 and 1).
+  ``HSEX_PROJECTION_CAPTURE`` and ``HSEX_PROJECTION_POP`` report capture,
+  electron loss, and electron/hole populations before W is generated.
+* ``hsex_projection_max_states`` bounds the projection-only auxiliary states.
+  Default 0 permits growth up to ``min(2*nstate, number of real-space points)``.
+  An explicit positive limit must be at least ``nstate`` and cannot exceed
+  the real-space dimension. ``nstate`` remains the initial GS projection size
+  and must be available in the GS restart. If capture fails, only auxiliary
+  states are enlarged and the same endpoint Hamiltonian is diagonalized again.
+  Propagated RT orbitals and their occupations remain unchanged. Reaching the
+  cap stops before replacing W. Automatic growth currently supports scalar CPU
+  calculations with k-only MPI and LAPACK; GPU, ScaLAPACK and EigenExa runs
+  must provide enough initial GS projection states to avoid growth. Restart
+  reloads the GS projection states and can regrow on a subsequent update;
+  active-W checkpoint formats are unchanged.
+
+An opt-in finite-q equilibrium PDEP diagnostic is available through
+``hsex_pdep_rank`` (default 0: disabled, -1: full-G Sternheimer reference,
+positive: retained PDEP rank), ``hsex_pdep_qpoint`` (default ``1,0,0``, integer
+q-mesh coordinates), and ``hsex_pdep_reference`` (default
+``pdep-reference.bin``). It requires CPU scalar insulating GS preparation,
+``hsex_w_solver='sternheimer'``, uniform full k weights and k-only MPI.
+Reference and rank variants must run in separate new directories/processes.
+The reference writes a new probe-response file; rank variants validate and read
+it. Production W is not published or replaced in this diagnostic. Gamma is
+rejected and production head/wings are unchanged. One empty GS state is needed
+only for BSE-direct observable probes; screening itself uses occupied states.
+Reported time includes basis construction. The Krylov subspace has dimension
+``min(NG,2*rank+8)``; inspect Ritz residuals as well as observable errors.
+
+For equilibrium amorphous or liquid supercells at Gamma, an opt-in production
+PDEP mode is selected by ``hsex_w_solver='pdep'`` together with
+``yn_hsex_prepare_w='y'`` and ``num_kgrid=1,1,1``. This mode writes the normal
+screening W file. It supports scalar, closed-shell insulating PZ LDA or TB-mBJ
+GS on CPU with ``nproc_k=1`` and ``nproc_rgrid=1,1,1``; occupied source bands
+can be distributed using ``nproc_ob``. Occupied projectors and the complete
+real-space grid are currently replicated on each rank. SOC, metals, finite
+temperature, GPU and nonthermal RT W updates are outside this Gamma mode.
+Existing HSEX RT parallelization restrictions remain unchanged.
+
+* ``hsex_pdep_rank=0`` selects an initial rank of
+  ``min(2*Noccupied, NG_body+3)`` in this Gamma production mode. A positive
+  value selects an explicit retained rank. This differs from the finite-q
+  diagnostic above, where 0 disables PDEP.
+* ``hsex_pdep_tol`` (default ``1e-6``) and ``hsex_pdep_maxiter`` (default 40)
+  control the iterative eigenpotential residual and maximum iterations.
+  Residual convergence does not establish physical rank convergence: compare
+  W or observables while increasing rank. No fixed 1-percent accuracy is imposed.
+* ``hsex_pdep_basis_read`` and ``hsex_pdep_basis_write`` default to ``'none'``.
+  A saved basis supplies only an initial subspace; the current Hamiltonian
+  response is always recalculated. Cell, grid, G ordering, cutoff, occupied
+  count and rank must match. Atomic positions may change. Output files must
+  be new, and read/write paths must differ; an existing cache is not overwritten.
+
+Gamma uses analytic optical head and wings, including local fields and the
+same Gamma-cell quadrature as the full-G reference. For that reference use
+``hsex_w_solver='sternheimer'`` and ``hsex_pdep_rank=0`` at Gamma.
+Screening uses occupied states without an empty-band sum; GS must also provide
+an empty eigenstate to check that the occupied manifold is gapped.
+See ``samples/hsex_gamma_pdep/water_gs.inp`` for a small functional test.
+Its cutoff, cell and retained rank are not converged liquid-water settings.
+
+A fixed-target-k compression diagnostic is enabled by
+``hsex_reduced_target`` (default 0: disabled, positive: one-based index in the
+full electronic k mesh). It compares independent occupied-state Sternheimer
+CG solutions against a common projected response space, with exact source
+energy shifts. It requires equilibrium scalar, closed-shell insulating CPU GS,
+``yn_hsex_prepare_w='y'``, ``hsex_w_solver='sternheimer'``, ``hsex_pdep_rank=0``,
+full uniform k weights, no symmetry, and k-only MPI. This diagnostic returns
+without publishing or replacing a W file.
+
+* ``hsex_reduced_qcount`` (default 4) selects that many shortest nonzero q
+  points on ``hsex_w_qgrid``; tied radii follow mesh enumeration order. The
+  count must be smaller than the number of q points. Gamma head/wings are
+  outside this test. Every selected q must contain at least one cutoff G.
+* ``hsex_reduced_maxrank`` (default 384) caps the shared response-space size.
+* ``hsex_reduced_tol`` (default ``1e-6``, between 0 and 1) controls the maximum
+  independently checked projected equation residual, normalized to the larger
+  of projected RHS norm and 0.01 times original vertex norm. This differs from
+  a bound on W or optical observables.
+
+``HSEX_REDUCED_TARGET_CHI_ERROR`` reports relative Frobenius errors of each
+fixed-target contribution to the polarization matrix. ``converged=0`` and
+status 2 explicitly report a rank-cap/nonconvergence result, not a successful
+W approximation. Timings separate diagnostic SVD/setup, independent CG,
+shared-space construction and independent Hpsi residual checks. Only the
+selected target's MPI owner computes the comparison; other ranks wait after
+collecting occupied states. The diagnostic replicates all-k occupied states
+and materializes its selected RHS and solutions. It is not a distributed,
+bounded-memory production W solver or a measurement of full-W speedup.
+
+Within the fixed-target-k diagnostic, ``yn_hsex_reduced_symmetry='y'``
+(default ``'n'``) additionally groups selected q points under validated
+little-group operations of the target k. This first implementation discovers
+positive fractional-axis permutations with zero translation, preserving the
+cell metric, real grid, electronic/q meshes and species-labelled atomic
+positions. It checks occupied-subspace covariance, occupied-energy
+intertwining and actual Hamiltonian covariance on two trial vectors per
+nonidentity operation. Individual orbital gauges are not copied.
+
+Only representative q RHS are passed to the common response-space solver;
+full target polarization blocks are restored by reciprocal-G permutations.
+The independently computed all-q CG reference also checks symmetry-only
+restoration; a relative Frobenius error greater than ``1e-6`` rejects the
+diagnostic. The spatial covariance tolerances are ``1e-6`` for projectors,
+``1e-7`` Ha for occupied-energy intertwining, and ``1e-7`` for relative
+Hamiltonian covariance. The latter probes are diagnostic checks, not a proof
+of full-operator invariance; the independent all-q restoration check is required.
+
+The electronic GS still uses the full k mesh with ``yn_symmetry='nnn'``.
+This option does not yet build a global irreducible-k W calculation and does
+not include fractional translations, sign-changing rotations, time reversal,
+SOC or a driven nonequilibrium Hamiltonian. Images within the selected q set
+are explicitly reconstructed without extra star weights or q/-q factors.
+``HSEX_REDUCED_SYMMETRY_COUNTS`` records full and representative sizes.
+Solution errors/residuals refer only to representative RHS; target-chi errors
+cover all selected q. Shared-H counts include basis and representative residual
+checks; add the separately reported symmetry ``H_probes`` for total H actions.
+``SYMMETRY_CG`` records representative CG solve-only costs accumulated during
+the all-q reference, not a separately timed complete symmetry-only pipeline.
+The reported shared build time conservatively includes full-reference chi
+contractions and reconstruction/error diagnostics as well as candidate work.
+
+An opt-in full finite-k W route is available with
+``hsex_w_solver='reduced'``, ``yn_hsex_prepare_w='y'`` and
+``hsex_reduced_target=0``. It publishes the normal W after all k/q contributions
+have been assembled. This is an explicitly approximate equilibrium scalar
+closed-shell CPU GS route, with k-only MPI, full uniform k weights and no
+symmetry reduction of the GS itself. Optical head/wings use the existing
+uncompressed analytic-velocity Sternheimer path.
+
+``hsex_reduced_maxrank`` and ``hsex_reduced_tol`` govern each shared response
+solve. ``hsex_reduced_batch`` (default 4) bounds the number of representative
+q points per solve. ``yn_hsex_reduced_symmetry='y'`` enables the validated
+little-group permutation maps described above. Only occupied source states
+are gathered, but their full k manifold is replicated on each rank; RHS
+storage is bounded by q batches. Large-k distributed source streaming is not
+implemented in this route.
+
+Response-space status 2 (rank exhaustion or stagnation) is accepted and
+explicitly counted as unfinished in this mode; other solver errors or
+nonfinite outputs reject W. Thus publication does not certify orbital-response
+residual convergence. Validate rank/batch choices using the resulting W and
+physical observables before production use. Finite-temperature, spinor,
+nonthermal W updates and GPU are not supported by this route.
+
+For a controlled comparison set ``yn_hsex_reduced_reference='y'`` (default
+``'n'``). The same in-memory GS/Hamiltonian first generates a hybrid/dense
+reference ``hsex-reference.bin``, followed by the reduced ``hsex-w.bin``.
+Both files use identical GS metadata. The comparison has an additional
+reference-computation cost and does not change the propagated-orbital count.
+Use fresh scratch directories. This flag is restricted to the reduced GS
+solver. No Python is involved in screening, MPI distribution or W output.
+
+The rank384, representative-q batch4 and internal-symmetry setting has been
+accepted for the validated Si Nr12³/Nk=Nq4³ paired RT comparison. Reusable
+inputs are provided in ``samples/hsex_reduced_w_si/``. They select the reduced
+solver explicitly and disable extra reference generation during ordinary use.
+Use the paired finite-window spectrum as the accuracy baseline for further
+optimization; acceptance in this case does not certify other materials or
+strict response-residual convergence. Current small-grid performance remains
+slower than the optimized hybrid reference.
+
+These additional ``&functional`` settings control internal screening.
+
+* ``hsex_w_qgrid`` defaults to ``0,0,0``, which selects the electronic k mesh.
+  Each explicit dimension must divide the corresponding k mesh dimension.
+* ``hsex_w_boxes`` defaults to 6 auxiliary boxes per axis. For GS preparation
+  it must divide each real-space grid dimension. RT uses the initial W box layout.
+* ``hsex_w_cutoff`` and ``hsex_w_eta`` default to 3 Ha and 0.001 Ha,
+  respectively. Explicit values use the energy unit selected by ``unit_system``.
+* ``hsex_w_head_tol`` and ``hsex_w_eta_tol`` are relative acceptance
+  thresholds for small-q extrapolation and broadening convergence. Their
+  defaults are 0.05 and 0.02, respectively.
+* ``hsex_screening_w`` selects a separately generated unpolarized PZ LDA
+  screening file (HXL1) for TB-mBJ HSEX real-time propagation with
+  ``theory='tddft_response'`` or ``'tddft_pulse'``. Default ``none``.
+  The ordinary ``hsex-w.bin`` must still match the TB-mBJ GS reference. The
+  independent file must use the same crystal, full k mesh, real-space grid,
+  occupied count and box layout. Use identical pseudopotentials and screening
+  settings. Initial density subtraction and TB-mBJ propagation remain based
+  on the TB-mBJ GS. Simultaneous pump W updates/replacements are rejected.
+* ``hsex_w_scale`` is a dimensionless diagnostic multiplier of the induced
+  screened exchange ``-W(P-P0)``, default 1 and allowed range 0 to 1.
+  Nondefault values require ``kli_mode='hsex'``. Set 0.5 or 0.7 to compare
+  exchange strengths using the same GS and W. The scale applies consistently
+  to the Hamiltonian, current and induced energy; stored W and dielectric
+  diagnostics remain unscaled. HXC3 RT checkpoints preserve the scale and
+  reject changes on restart; legacy HXC2 checkpoints require scale 1.
+
+* ``yn_hsex_cohsex`` enables experimental full-W Delta COHSEX (default ``'n'``).
+  With the one-spin projector P, the added operator is
+  ``-s W(t) P(t) + s W0 P0 + (s/2) diag[W(t)-W0]``, where
+  ``s=hsex_w_scale``. W0 and P0 remain the initial reference. Fixed W exactly
+  recovers the existing induced screened exchange. COH is local; it has no
+  extra explicit nonlocal-current term. The full-grid orbitals still propagate.
+  The initial W must have one box per real-space grid point (cubic grid with
+  ``hsex_w_boxes=num_rgrid(1)`` during W preparation). Coarse box diagonals
+  cannot supply the point Coulomb hole and are rejected. Existing G cutoff
+  and Gamma closure approximations remain. Use unpolarized HSEX RT.
+  HXC4 checkpoints preserve initial and current W and P0; HXC2/HXC3 cannot
+  restart this mode. The reported correction energy is a fixed-W functional,
+  not a conserved energy when W changes. Match the equilibrium and updated-W
+  solver, head and window conventions before interpreting pump-induced shifts.
+  This first implementation does not include incremental-response or Woodbury
+  acceleration. It requires a separately converged physical validation.
+
+Periodic reference gauge links are used for finite vector potential. The
+shortest point-pair images in the Born-von Karman supercell are selected with
+the Cartesian lattice metric; equal-distance images are averaged. The
+Hamiltonian, reference-energy constant, current and frozen-response derivatives
+use the same image convention. The image cache is reconstructed from geometry
+on restart, so no new checkpoint fields are needed. Finite-field trajectories
+can change relative to an older executable with the nonperiodic reference
+phase. This correction enforces periodic symmetry; it does not establish
+strong-field or k-mesh convergence. Degenerate image averages can have modulus
+below one at large vector potential, so their weight and absorption-energy
+convergence must be checked before interpreting strong-field results.
+
 Native hybrid functionals (development branch)
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
@@ -4307,3 +4582,28 @@ real(8), default=0.0d0
   - **iwrite_projection_k(200)** (Interger, Default=1)[Trial]
    | Available for ``theory='XXX'``.
    This variable will be removed.
+
+
+Native screened-exchange solver selection
+-----------------------------------------
+
+``hsex_w_solver`` (character, default ``'auto'``) belongs to ``&functional``.
+``'auto'`` preserves the dense scalar and matrix-free SOC screening defaults.
+``'dense'`` explicitly selects scalar dense reference screening.
+``'reduced'`` selects the adopted opt-in, batched shared-response-space route
+for scalar insulating equilibrium GS; see the internal-screening controls and
+validated Si example above.
+``'pdep'`` selects the Gamma-only low-rank screening route.
+``'hybrid'`` keeps dense finite-q solves and uses the real-space action only
+for the optical head/wings; it still constructs a dense H for finite q.
+``'sternheimer'`` selects the real-space Hamiltonian-action solver for scalar
+insulating GS preparation with ``yn_hsex_prepare_w='y'``. Integer occupations,
+a common positive gap, converged occupied eigenpairs and an empty level
+for the gap check are required. Fractional scalar pump updates continue to use the existing
+path; this option does not yet accelerate them. SOC behavior is unchanged.
+
+The additional ``HSEX_W_PHASE_SECONDS`` diagnostic reports rank-maximum
+accumulated times for H construction, factorization, optical response, source
+exchange, vertices, solves, reductions, dielectric assembly, redistribution,
+Fourier transforms and reciprocity checks. Phase maxima may come from
+different ranks and must not be added to infer the total wall time.
