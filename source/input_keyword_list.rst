@@ -1287,7 +1287,8 @@ symmetry subgroup. Checkpoint format is unchanged.
    * - ``exx_factor_mode``
      - ``'off'``
      - ``'off'``, ``'strict'`` (exact endpoint history), or ``'learned'``
-       (history-based prediction). Prediction remains HSE06-only.
+       (history-based prediction). Supported RSH Taylor4 also permits learned
+       prediction; see :doc:`pbe0_rsh` for its restrictions.
    * - ``exx_k_algorithm``
      - ``'auto'``
      - Native k-exchange strategy: ``'auto'``, ``'reference'``, ``'pair'`` or
